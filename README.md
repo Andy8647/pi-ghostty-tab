@@ -56,7 +56,7 @@ Rules:
 
 Default (no config): `["status", "spinner", "icon", "dir", "session", "summary", "tool", "model"]` — roughly the original pi-ghostty layout.
 
-If every slot is empty, the title is not touched until something shows up; once a title of ours has been set and then empties again (a `✓` clearing on a status-only layout), pi's own `π - <dir>` title is put back.
+By default (`"emptyTitle": "pi"`), if every slot is empty the title is not touched until something shows up; once a title of ours has been set and then empties again (a `✓` clearing on a status-only layout, or `/tab clear`), pi's own `π - <dir>` title is put back. Set `"emptyTitle": "blank"` (or a custom placeholder string such as `"·"`) to never fall back to pi's title: the extension writes a single space (or your string) right from session start and keeps its title tap armed across core rewrites (rebind, rename, and the Windows startup package-update check).
 
 ## Session summary
 
@@ -121,6 +121,14 @@ Ghostty's own `notify-on-command-finish` cannot do this for pi: it watches shell
 }
 ```
 
+### Windows Terminal
+
+Works on Windows Terminal (ConPTY VT passthrough, WT 1.22+). On Windows the extension writes escape sequences to `process.stdout` when attached to a TTY instead of `/dev/tty`, and resolves `~/.pi/agent/settings.json` via `os.homedir()` so `HOME` does not need to be set.
+
+- **Title (OSC 0)** and **progress bar (OSC 9;4)**: work out of the box (tab progress ring and Windows taskbar icon, all states including error/paused). Make sure your profile does not set `"suppressApplicationTitle": true`.
+- **Bell (BEL)**: shows WT's tab bell indicator (stays until you focus the tab) and plays a sound by default (`"bellStyle": "audible"`). Add `"taskbar"` to `bellStyle` in your WT profile (e.g. `["audible", "taskbar"]`) if you also want the taskbar icon to flash.
+- **Desktop notifications (OSC 777)**: requires Windows Terminal 1.26+ (Preview as of December 2026) with `"compatibility.allowOSC777": true` enabled in your profile settings (off by default). On WT 1.25 and earlier, OSC 777 is ignored silently and attention relies on the bell indicator, status slot and progress bar.
+
 ## Background processes
 
 A `process start` job outlives the turn that started it, and pi still reports the run as finished. Without help the tab would show `✓` while your dev server is still running.
@@ -161,6 +169,7 @@ pi core already has this via `terminal.showTerminalProgress`, and both writers w
 | `enabled` | boolean | `true` | Master switch for the title |
 | `slots` | string[] | see above | Title slots in display order |
 | `separator` | string | `" · "` | Join string |
+| `emptyTitle` | `"pi"\|"blank"\|string` | `"pi"` | What to show when every slot is empty (`"blank"` writes a space and keeps the title tap armed; any other non-empty string is used as a placeholder) |
 | `progress` | `"auto"\|"on"\|"off"` | `"auto"` | OSC 9;4 progress bar |
 | `autoSummary` | boolean | `true` | Generate a summary after the first turn |
 | `summaryMaxLength` | number (10–120) | `40` | Hard cap for summaries |
@@ -170,12 +179,12 @@ pi core already has this via `terminal.showTerminalProgress`, and both writers w
 
 ## Requirements
 
-- [Ghostty](https://ghostty.org) 1.2+ for the native progress bar (the title works in any terminal)
+- [Ghostty](https://ghostty.org) 1.2+ or [Windows Terminal](https://github.com/microsoft/terminal) 1.22+ for the native OSC 9;4 progress bar (the title works in any terminal)
 - [pi](https://github.com/earendil-works/pi) coding agent
 
 ## How it works
 
-The extension hooks pi's lifecycle events. The title goes through pi's `ctx.ui.setTitle`; the progress bar is written as OSC escape sequences directly to `/dev/tty`, bypassing pi's TUI to avoid rendering interference. The summary call uses `ctx.modelRegistry.streamSimple`, so it never touches your main conversation.
+The extension hooks pi's lifecycle events. The title goes through pi's `ctx.ui.setTitle`; the progress bar, bell, notifications and focus reporting sequences go directly to `/dev/tty` on Unix (or `process.stdout` when it is a TTY on Windows). The summary call uses `ctx.modelRegistry.streamSimple`, so it never touches your main conversation.
 
 | pi event | Effect |
 | --- | --- |

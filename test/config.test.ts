@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { join } from "node:path";
 import { describe, it } from "node:test";
-import { DEFAULT_SLOTS, parseConfig, progressEnabled } from "../config.ts";
+import { DEFAULT_SLOTS, parseConfig, progressEnabled, resolveAgentDir, resolveEmptyTitle } from "../config.ts";
 
 describe("parseConfig", () => {
 	it("returns defaults when settings are missing or unreadable", () => {
@@ -8,6 +9,7 @@ describe("parseConfig", () => {
 			const { config } = parseConfig(raw);
 			assert.deepEqual(config.slots, DEFAULT_SLOTS);
 			assert.equal(config.separator, " · ");
+			assert.equal(config.emptyTitle, "pi");
 			assert.equal(config.progress, "auto");
 			assert.equal(config.autoSummary, true);
 			assert.equal(config.summaryMaxLength, 40);
@@ -111,5 +113,39 @@ describe("attention config", () => {
 		assert.equal(config.notify, true);
 		assert.equal(config.notifyAfterSeconds, 20);
 		assert.equal(warnings.length, 3);
+	});
+});
+
+describe("emptyTitle config", () => {
+	it("accepts pi, blank, and custom non-empty strings", () => {
+		assert.equal(parseConfig({ ghosttyTab: { emptyTitle: "pi" } }).config.emptyTitle, "pi");
+		assert.equal(parseConfig({ ghosttyTab: { emptyTitle: "blank" } }).config.emptyTitle, "blank");
+		assert.equal(parseConfig({ ghosttyTab: { emptyTitle: "·" } }).config.emptyTitle, "·");
+		assert.equal(parseConfig({ ghosttyTab: { emptyTitle: " " } }).config.emptyTitle, " ");
+		assert.equal(parseConfig({ ghosttyTab: { emptyTitle: "a\x07b\x1bc" } }).config.emptyTitle, "abc");
+	});
+
+	it("warns and falls back to pi on empty, control-only, or non-string values", () => {
+		for (const bad of ["", "\x07\x1b", 42, true, null]) {
+			const { config, warnings } = parseConfig({ ghosttyTab: { emptyTitle: bad } });
+			assert.equal(config.emptyTitle, "pi");
+			assert.equal(warnings.length, 1);
+		}
+	});
+
+	it("resolves pi to undefined, blank to a single space, and custom strings as-is", () => {
+		assert.equal(resolveEmptyTitle("pi"), undefined);
+		assert.equal(resolveEmptyTitle("blank"), " ");
+		assert.equal(resolveEmptyTitle("·"), "·");
+	});
+});
+
+describe("resolveAgentDir", () => {
+	it("prefers PI_CODING_AGENT_DIR when set", () => {
+		assert.equal(resolveAgentDir({ PI_CODING_AGENT_DIR: "/custom/agent" }, "/ignored"), "/custom/agent");
+	});
+
+	it("falls back to os.homedir() even when HOME is unset (Windows)", () => {
+		assert.equal(resolveAgentDir({}, "C:\\Users\\alice"), join("C:\\Users\\alice", ".pi", "agent"));
 	});
 });
