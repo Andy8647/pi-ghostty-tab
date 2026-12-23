@@ -463,10 +463,72 @@ describe("session summary timing", () => {
 
 	it("still falls back to agent_end when no user message start was seen", async () => {
 		const h = await harness(SLOTS, { summary: "Recovered title" });
+		await h.emit("agent_end", { messages: [{ role: "assistant", stopReason: "stop" }] });
+		await h.flush();
+		assert.equal(h.summaryRequests.length, 0, "no user text yet");
 		h.sessionEntries.push({ type: "message", message: { role: "user", content: "fix login" } });
 		await h.emit("agent_end", { messages: [{ role: "assistant", stopReason: "stop" }] });
 		await h.flush();
 		assert.equal(h.summaryRequests.length, 1);
 		assert.equal(h.lastTitle(), "Recovered title");
+	});
+});
+
+describe("emptyTitle", () => {
+	const TAP_KEY = Symbol.for("pi-ghostty-tab:title-tap");
+	const tapOwned = () => (globalThis as Record<symbol, { owned?: string } | undefined>)[TAP_KEY]?.owned;
+
+	it("keeps pi's default title on empty slots when emptyTitle is \"pi\" (default)", async () => {
+		const h = await harness({ ghosttyTab: { slots: ["status", "summary"], progress: "off" } });
+		await h.emit("session_start");
+		assert.deepEqual(h.titles, [], "leaves core's title untouched before any slot fills");
+
+		await h.commands.get("tab")!.handler("set Working task", h.ctx);
+		assert.equal(h.lastTitle(), "Working task");
+		assert.equal(tapOwned(), "Working task");
+
+		await h.commands.get("tab")!.handler("clear", h.ctx);
+		assert.equal(h.lastTitle(), "π - proj", "restores pi's default when cleared");
+		assert.equal(tapOwned(), undefined, "releases tap ownership");
+		await h.emit("session_shutdown");
+	});
+
+	it("writes a space and keeps the title tap armed when emptyTitle is \"blank\"", async () => {
+		const h = await harness({ ghosttyTab: { slots: ["status", "summary"], emptyTitle: "blank", progress: "off" } });
+		await h.emit("session_start");
+		assert.equal(h.lastTitle(), " ");
+		assert.equal(tapOwned(), " ", "tap defends the blank placeholder against core rewrites");
+
+		await h.commands.get("tab")!.handler("set Working task", h.ctx);
+		assert.equal(h.lastTitle(), "Working task");
+		assert.equal(tapOwned(), "Working task");
+
+		await h.commands.get("tab")!.handler("clear", h.ctx);
+		assert.equal(h.lastTitle(), " ", "never falls back to π - proj");
+		assert.equal(tapOwned(), " ");
+
+		// A settled unfocused run sets ✓, then focus-in clears it back to the blank placeholder.
+		h.stdin.emit("data", FOCUS_OUT);
+		await h.run("stop");
+		assert.equal(h.lastTitle(), "✓");
+		h.stdin.emit("data", FOCUS_IN);
+		assert.equal(h.lastTitle(), " ");
+		assert.equal(tapOwned(), " ");
+
+		await h.commands.get("tab")!.handler("", h.ctx);
+		assert.match(h.notices.at(-1)!, /emptyTitle: blank/);
+
+		await h.emit("session_shutdown");
+		assert.equal(tapOwned(), undefined, "releases tap on shutdown");
+	});
+
+	it("uses a custom placeholder string when configured", async () => {
+		const h = await harness({ ghosttyTab: { slots: ["status", "summary"], emptyTitle: "·", progress: "off" } });
+		await h.emit("session_start");
+		assert.equal(h.lastTitle(), "·");
+		assert.equal(tapOwned(), "·");
+
+		await h.emit("session_shutdown");
+		assert.equal(tapOwned(), undefined);
 	});
 });

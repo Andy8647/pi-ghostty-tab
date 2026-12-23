@@ -47,6 +47,11 @@ describe("restoreTitleAfter", () => {
 		assert.equal(restoreTitleAfter(42, "mine"), undefined);
 	});
 
+	it("takes the title back when owned is a single-space blank placeholder", () => {
+		assert.equal(restoreTitleAfter(titled("π - proj"), " "), titled(" "));
+		assert.equal(restoreTitleAfter(titled(" "), " "), undefined);
+	});
+
 	it("ignores progress-bar sequences that share the OSC introducer", () => {
 		assert.equal(restoreTitleAfter("\x1b]9;4;1;100\x07", "mine"), undefined);
 	});

@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.4.0] - 2026-12-23
+
+### Added
+
+- `ghosttyTab.emptyTitle` config option (`"pi"` | `"blank"` | custom non-empty string, default `"pi"`). With `"blank"`, the extension writes a single-space placeholder whenever every configured slot is empty and keeps the stdout title tap armed so pi core rewrites (startup bind, rename, and the Windows startup npm-update check) never flash or fall back to `π - <dir>` (#3).
+- Windows Terminal compatibility notes in README (OSC 0 title, OSC 9;4 progress ring and taskbar progress, BEL tab indicator and `bellStyle`, and WT 1.26+ `compatibility.allowOSC777` for OSC 777 notifications).
+
+### Fixed
+
+- Windows Terminal escape sequence output: on Windows, `/dev/tty` does not exist, so OSC 9;4 progress, BEL, OSC 777 notifications and DECSET 1004 focus-reporting sequences were silently dropped. The TTY writer now falls back to `process.stdout` when attached to a TTY on `win32` (with synchronous fd flush on process exit and silent no-op for non-TTY pipes/subagents). Unix continues to write to `/dev/tty`.
+- Windows config loading: `loadConfig()` now resolves `~/.pi/agent/settings.json` with `os.homedir()` instead of `process.env.HOME || "/tmp"`, so Windows shells without `HOME` no longer silently fall back to default settings.
+
 ## [0.3.0] - 2026-11-07
 
 ### Added
@@ -45,7 +57,9 @@ Initial release.
 - Session summary three ways: automatic nested model call after the first turn (strict 2–6 word / ≤40 char prompt + sanitizing), the `set_session_summary` tool for the LLM, and `/tab set|clear|regen` for the user; persisted via `pi.appendEntry` so it survives resume
 - OSC 9;4 native progress bar with `progress: "auto" | "on" | "off"` — auto yields to pi core's `terminal.showTerminalProgress`
 
-[Unreleased]: https://github.com/Andy8647/pi-ghostty-tab/compare/v0.2.2...HEAD
+[Unreleased]: https://github.com/Andy8647/pi-ghostty-tab/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/Andy8647/pi-ghostty-tab/compare/v0.3.0...v0.4.0
+[0.3.0]: https://github.com/Andy8647/pi-ghostty-tab/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/Andy8647/pi-ghostty-tab/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/Andy8647/pi-ghostty-tab/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/Andy8647/pi-ghostty-tab/compare/v0.1.0...v0.2.0

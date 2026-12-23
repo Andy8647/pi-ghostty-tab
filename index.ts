@@ -29,7 +29,7 @@ import {
 	statusGlyph,
 } from "./attention.ts";
 import { type BackgroundTracker, trackBackgroundWork } from "./background.ts";
-import { loadConfig, progressEnabled, type LoadedConfig } from "./config.ts";
+import { loadConfig, progressEnabled, resolveEmptyTitle, type LoadedConfig } from "./config.ts";
 import { createTtyWriter, ProgressState, progressSequence, type WriteFn } from "./progress.ts";
 import { assistantText, buildSummaryUserPrompt, sanitizeSummary, SUMMARY_SYSTEM_PROMPT } from "./summary.ts";
 import { composeTitle, type TitleState } from "./title.ts";
@@ -58,6 +58,7 @@ export default function (pi: ExtensionAPI, write: WriteFn = createTtyWriter(), i
 	const loaded: LoadedConfig = loadConfig();
 	const { config } = loaded;
 	const progressOn = progressEnabled(loaded);
+	const emptyFallback = resolveEmptyTitle(config.emptyTitle);
 
 	let currentModel: string | undefined;
 	let sessionName: string | undefined;
@@ -136,16 +137,17 @@ export default function (pi: ExtensionAPI, write: WriteFn = createTtyWriter(), i
 	function renderTitle(ctx: ExtensionContext): void {
 		if (!config.enabled || !ctx.hasUI) return;
 		const title = currentTitle();
-		if (title) {
+		const effective = title || emptyFallback;
+		if (effective) {
 			titlePushed = true;
 			// Own the title before writing it, so the tap recognises our own write.
-			titleTap().owned = title;
-			ctx.ui.setTitle(title);
+			titleTap().owned = effective;
+			ctx.ui.setTitle(effective);
 			return;
 		}
-		// Never blank the tab. Before our first title, pi's own title stays put;
-		// after it (a ✓ that just cleared, say), put pi's default back so the
-		// stale one does not linger.
+		// Never blank the tab when emptyTitle is "pi". Before our first title,
+		// pi's own title stays put; after it (a ✓ that just cleared, say), put
+		// pi's default back so the stale one does not linger.
 		if (titlePushed) {
 			titlePushed = false;
 			// Back to pi's title: stop defending ours, or the tap would undo this.
@@ -165,11 +167,11 @@ export default function (pi: ExtensionAPI, write: WriteFn = createTtyWriter(), i
 	}
 
 	/** Every progress write goes through here, so a newer state always cancels pending flashes. */
-	function setProgress(state: number, value?: number): void {
+	function setProgress(state: number, value?: number, options?: { sync?: boolean }): void {
 		if (!progressOn) return;
 		clearProgressTimers();
 		const seq = progressSequence(state, value);
-		write(seq);
+		write(seq, options);
 		if (state !== ProgressState.Clear) {
 			progressKeepalive = setInterval(() => write(seq), PROGRESS_KEEPALIVE_MS);
 		}
@@ -283,7 +285,7 @@ export default function (pi: ExtensionAPI, write: WriteFn = createTtyWriter(), i
 			globals[EXIT_HOOK_KEY] = true;
 			// Leave the shell as we found it. Harmless in fullscreen mode, where
 			// pi has already turned it off along with mouse tracking.
-			process.once("exit", () => write(DISABLE_FOCUS_REPORTING));
+			process.once("exit", () => write(DISABLE_FOCUS_REPORTING, { sync: true }));
 		}
 		detachFocus = () => {
 			input.off("data", tap);
@@ -417,10 +419,16 @@ export default function (pi: ExtensionAPI, write: WriteFn = createTtyWriter(), i
 			if (!ctx.hasUI) return;
 			const input = args.trim();
 			if (!input) {
+				const composed = currentTitle();
+				const shownTitle = composed
+					? `"${composed}"`
+					: emptyFallback !== undefined
+						? `(empty → ${JSON.stringify(emptyFallback)})`
+						: '"(empty)"';
 				ctx.ui.notify(
 					[
-						`title: "${currentTitle() || "(empty)"}"`,
-						`slots: ${config.slots.join(", ")}`,
+						`title: ${shownTitle}`,
+						`slots: ${config.slots.join(", ")} · emptyTitle: ${config.emptyTitle}`,
 						`summary: ${summary ?? "(none)"}`,
 						`progress: ${config.progress}${config.progress === "auto" ? (progressOn ? " (auto: ours)" : " (auto: pi core)") : ""}`,
 						`attention: ${attention ?? "(none)"} · focused: ${focused} · tracking: ${detachFocus ? "on" : "off"}`,
@@ -598,7 +606,7 @@ export default function (pi: ExtensionAPI, write: WriteFn = createTtyWriter(), i
 		background = undefined;
 		runWorking = false;
 		detachFocus?.();
-		if (progressOn) setProgress(ProgressState.Clear);
+		if (progressOn) setProgress(ProgressState.Clear, undefined, { sync: true });
 		runActive = false;
 		attention = undefined;
 	});
