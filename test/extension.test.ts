@@ -532,3 +532,59 @@ describe("emptyTitle", () => {
 		assert.equal(tapOwned(), undefined);
 	});
 });
+
+describe("title after attaching to a zellij session", () => {
+	const ZWSP = "\u200b";
+	const wait = () => new Promise((resolve) => setTimeout(resolve, 150));
+	const savedZellij = process.env.ZELLIJ;
+
+	beforeEach(() => {
+		process.env.ZELLIJ = "0";
+	});
+	afterEach(() => {
+		if (savedZellij === undefined) delete process.env.ZELLIJ;
+		else process.env.ZELLIJ = savedZellij;
+	});
+
+	it("re-sends an unchanged title on focus-in, even if focus was never lost", async () => {
+		const h = await harness({ ghosttyTab: { slots: ["icon", "dir"], progress: "off" } });
+		await h.emit("session_start");
+		h.titles.length = 0;
+		h.stdin.emit("data", FOCUS_IN);
+		assert.deepEqual(h.titles, [`π · proj${ZWSP}`]);
+		await wait();
+		assert.deepEqual(h.titles, [`π · proj${ZWSP}`, "π · proj"]);
+		await h.emit("session_shutdown");
+	});
+
+	it("re-sends pi's own title when every slot is empty", async () => {
+		const h = await harness({ ghosttyTab: { slots: ["status", "summary"], progress: "off" } });
+		await h.emit("session_start");
+		h.stdin.emit("data", FOCUS_IN);
+		await wait();
+		assert.deepEqual(h.titles, [`π - proj${ZWSP}`, "π - proj"]);
+		await h.emit("session_shutdown");
+	});
+
+	it("does not write after shutdown", async () => {
+		const h = await harness({ ghosttyTab: { slots: ["dir"], progress: "off" } });
+		await h.emit("session_start");
+		h.stdin.emit("data", FOCUS_IN);
+		await h.emit("session_shutdown");
+		const count = h.titles.length;
+		await wait();
+		assert.equal(h.titles.length, count);
+	});
+
+	it("leaves the title alone on focus-out and outside zellij", async () => {
+		const h = await harness({ ghosttyTab: { slots: ["dir"], progress: "off" } });
+		await h.emit("session_start");
+		h.titles.length = 0;
+		h.stdin.emit("data", FOCUS_OUT);
+		delete process.env.ZELLIJ;
+		h.stdin.emit("data", FOCUS_IN);
+		await wait();
+		assert.deepEqual(h.titles, []);
+		await h.emit("session_shutdown");
+	});
+});

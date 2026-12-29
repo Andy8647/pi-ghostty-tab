@@ -129,6 +129,10 @@ Works on Windows Terminal (ConPTY VT passthrough, WT 1.22+). On Windows the exte
 - **Bell (BEL)**: shows WT's tab bell indicator (stays until you focus the tab) and plays a sound by default (`"bellStyle": "audible"`). Add `"taskbar"` to `bellStyle` in your WT profile (e.g. `["audible", "taskbar"]`) if you also want the taskbar icon to flash.
 - **Desktop notifications (OSC 777)**: requires Windows Terminal 1.26+ (Preview as of December 2026) with `"compatibility.allowOSC777": true` enabled in your profile settings (off by default). On WT 1.25 and earlier, OSC 777 is ignored silently and attention relies on the bell indicator, status slot and progress bar.
 
+### zellij
+
+zellij shows the focused pane's title as `<session> | <title>`, but only forwards a title that differs from the last one it sent, even to a terminal that has just attached. Attaching while pi is idle would leave the shell's `zellij attach …` title in the tab, so inside zellij the extension re-sends its title whenever pi's pane gains focus. A pane you renamed yourself keeps that name, and zellij does not forward the OSC 9;4 progress bar.
+
 ## Background processes
 
 A `process start` job outlives the turn that started it, and pi still reports the run as finished. Without help the tab would show `✓` while your dev server is still running.

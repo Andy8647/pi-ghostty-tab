@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.4.1] - 2026-12-29
+
+### Fixed
+
+- Inside zellij, attaching to a session whose pi is idle no longer leaves the shell's `zellij attach …` title in the terminal tab. zellij skips a title equal to the last one it sent, even for a newly attached terminal, so the extension now re-sends its title when the pane gains focus.
+
 ## [0.4.0] - 2026-12-23
 
 ### Added
