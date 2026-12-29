@@ -43,6 +43,10 @@ const ERROR_FLASH_MS = 3000;
 /** Re-send a held progress state so the terminal never times it out (pi core does the same, every 1s). */
 const PROGRESS_KEEPALIVE_MS = 5000;
 const TEST_DELAY_MS = 5000;
+/** Appended to make a title differ without looking different (zellij trims whitespace, not this). */
+const ZERO_WIDTH_SPACE = "\u200b";
+/** Two titles closer together than one zellij render collapse into the last one. */
+const TITLE_RESEND_MS = 100;
 /** Process-wide guard: the exit hook must be installed once even across /reload. */
 const EXIT_HOOK_KEY = Symbol.for("pi-ghostty-tab:focus-exit-hook");
 const SUMMARY_ENTRY_TYPE = "pi-ghostty-tab:summary";
@@ -96,6 +100,7 @@ export default function (pi: ExtensionAPI, write: WriteFn = createTtyWriter(), i
 	/** Whether the tab currently shows a title we composed (vs. pi's own). */
 	let titlePushed = false;
 	let titleTapState: TitleTapState | undefined;
+	let titleResendTimer: ReturnType<typeof setTimeout> | undefined;
 
 	/**
 	 * pi core writes its own title right after binding extensions and on every
@@ -152,8 +157,33 @@ export default function (pi: ExtensionAPI, write: WriteFn = createTtyWriter(), i
 			titlePushed = false;
 			// Back to pi's title: stop defending ours, or the tap would undo this.
 			titleTap().owned = undefined;
-			ctx.ui.setTitle(sessionName ? `π - ${sessionName} - ${path.basename(cwd)}` : `π - ${path.basename(cwd)}`);
+			ctx.ui.setTitle(piTitle());
 		}
+	}
+
+	/** The title pi core writes itself. */
+	function piTitle(): string {
+		return sessionName ? `π - ${sessionName} - ${path.basename(cwd)}` : `π - ${path.basename(cwd)}`;
+	}
+
+	/**
+	 * zellij only forwards a title that differs from the last one it sent, and
+	 * keeps that memory across detach/attach. A terminal that attaches while pi
+	 * is idle therefore keeps the shell's `zellij attach …` title. Send a
+	 * lookalike first, then the real title.
+	 */
+	function resendTitle(ctx: ExtensionContext): void {
+		if (!config.enabled || !ctx.hasUI || process.env.ZELLIJ === undefined) return;
+		const owned = currentTitle() || emptyFallback;
+		const lookalike = (owned || piTitle()) + ZERO_WIDTH_SPACE;
+		// Own the lookalike too, or the tap would undo it on the spot.
+		if (owned) titleTap().owned = lookalike;
+		ctx.ui.setTitle(lookalike);
+		clearTimeout(titleResendTimer);
+		titleResendTimer = setTimeout(() => {
+			if (currentTitle() || emptyFallback) renderTitle(ctx);
+			else ctx.ui.setTitle(piTitle());
+		}, TITLE_RESEND_MS);
 	}
 
 	// ---- progress bar ------------------------------------------------------
@@ -273,7 +303,11 @@ export default function (pi: ExtensionAPI, write: WriteFn = createTtyWriter(), i
 		if (!input.isTTY) return;
 		const tap = (chunk: string | Buffer) => {
 			const event = lastFocusEvent(typeof chunk === "string" ? chunk : chunk.toString("latin1"));
-			if (event !== undefined) onFocusChange(event);
+			if (event === undefined) return;
+			onFocusChange(event);
+			// Even when we already counted as focused: a terminal that closed
+			// without a focus-out attaches again with just a focus-in.
+			if (event && lastCtx) resendTitle(lastCtx);
 		};
 		input.on("data", tap);
 		const unsubscribe = ctx.ui.onTerminalInput((data) =>
@@ -599,6 +633,7 @@ export default function (pi: ExtensionAPI, write: WriteFn = createTtyWriter(), i
 	});
 
 	pi.on("session_shutdown", async (_event, _ctx) => {
+		clearTimeout(titleResendTimer);
 		if (titleTapState) titleTapState.owned = undefined;
 		if (spinnerTimer) clearInterval(spinnerTimer);
 		spinnerTimer = undefined;
